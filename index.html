@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Water Tank</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+:root{--bg:#0b1220;--card:#131c2e;--card2:#1a2540;--line:#26324d;--txt:#e6edf7;--mut:#8ea0bd;
+--blue:#0ea5e9;--blue2:#7dd3fc;--green:#22c55e;--red:#ef4444;--amber:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 6px}
+h1{font-size:20px;margin:0;font-weight:700}
+.chip{font-size:12px;padding:5px 10px;border-radius:20px;background:var(--card2);color:var(--mut);display:inline-flex;gap:6px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}.dot.wait{background:var(--amber)}
+main{max-width:520px;margin:0 auto;padding:6px 14px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:12px 0}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.mut{color:var(--mut);font-size:13px}
+.tankwrap{display:flex;gap:18px;align-items:center}
+.pct{font-size:54px;font-weight:800;line-height:1}
+.pct small{font-size:22px;font-weight:600;color:var(--mut)}
+.litres{font-size:16px;margin-top:6px}
+svg.tank{flex:0 0 120px;height:170px}
+.motor-state{font-size:22px;font-weight:700}
+.on{color:var(--green)}.off{color:var(--mut)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+button{font:inherit;font-weight:700;font-size:17px;border:0;border-radius:14px;padding:15px;color:#fff;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+.b-on{background:var(--green)}.b-off{background:var(--red)}.b-amber{background:var(--amber)}
+.b-plain{background:var(--card2);color:var(--txt);font-size:15px;font-weight:600;padding:12px}
+.fault{display:none;background:#3b1219;border:1px solid #7f1d1d;color:#fecaca;border-radius:14px;padding:12px 14px;margin:12px 0}
+.fault b{color:#fff}
+.switch{position:relative;width:52px;height:30px;flex:0 0 52px}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:var(--line);border-radius:30px;transition:.2s}
+.slider:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked+.slider{background:var(--blue)}
+.switch input:checked+.slider:before{transform:translateX(22px)}
+details summary{cursor:pointer;font-weight:600;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary:after{content:"\25BE";float:right;color:var(--mut)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+label{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
+input[type=text],input[type=number],input[type=password]{width:100%;font:inherit;font-size:16px;padding:10px;border-radius:10px;
+border:1px solid var(--line);background:var(--card2);color:var(--txt)}
+.full{grid-column:1/-1}
+ul.log{list-style:none;padding:0;margin:8px 0 0;max-height:220px;overflow:auto}
+ul.log li{padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;display:flex;justify-content:space-between;gap:10px}
+ul.log li span{color:var(--mut);white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f172a;border:1px solid var(--line);
+padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:9;max-width:90%}
+.hidden{display:none}
+.devices{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Water Tank</h1>
+  <span class="chip" id="connChip"><span class="dot" id="connDot"></span><span id="connTxt">Not set up</span></span>
+</header>
+
+<main>
+  <div id="demoBar" class="card hidden" style="border-color:#f59e0b;padding:10px 14px"><b style="color:#f59e0b">Demo mode</b> <span class="mut">Simulated tank and motor. Nothing real is switched.</span> <span style="float:right"><a href="#" id="demoFault" style="color:#38bdf8;margin-right:12px">Simulate a fault</a><a href="#" id="demoExit" style="color:#38bdf8">Exit demo</a></span></div>
+  <!-- ======= SETUP ======= -->
+  <section id="setup" class="card hidden">
+    <div class="row"><b>Connect to your controller</b></div>
+    <p class="mut">Enter the details of your MQTT broker (HiveMQ Cloud). They are stored only on this phone.</p>
+    <div class="grid">
+      <div class="full"><label>Broker host (Cluster URL)</label><input id="s_host" type="text" placeholder="xxxxxxxx.s1.eu.hivemq.cloud" autocapitalize="off" autocomplete="off"></div>
+      <div><label>WebSocket port</label><input id="s_port" type="number" value="8884"></div>
+      <div><label>System ID</label><input id="s_sys" type="text" placeholder="home7k2q" autocapitalize="off"></div>
+      <div><label>App username</label><input id="s_user" type="text" autocapitalize="off" autocomplete="off"></div>
+      <div><label>App password</label><input id="s_pass" type="password" autocomplete="off"></div>
+    </div>
+    <div class="btns"><button class="b-plain" id="s_cancel">Cancel</button><button class="b-on" id="s_save">Save and connect</button></div>
+    <p class="mut" style="margin-top:14px">No controller yet? <a href="#" id="s_demo" style="color:#38bdf8">Try the demo</a> with simulated tank and motor.</p>
+  </section>
+
+  <div id="app" class="hidden">
+    <div class="fault" id="faultBox">
+      <b id="faultTitle">Fault</b><div id="faultText" style="margin:4px 0 10px"></div>
+      <button class="b-amber" id="btnReset" style="width:100%">Reset fault</button>
+    </div>
+
+    <!-- ======= TANK ======= -->
+    <section class="card">
+      <div class="tankwrap">
+        <svg class="tank" viewBox="0 0 120 170" aria-label="Tank level">
+          <defs><clipPath id="clip"><rect x="12" y="14" width="96" height="146" rx="12"/></clipPath>
+          <linearGradient id="wg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#0369a1"/></linearGradient></defs>
+          <rect x="44" y="2" width="32" height="12" rx="3" fill="#26324d"/>
+          <g clip-path="url(#clip)">
+            <rect x="12" y="14" width="96" height="146" fill="#0f1a2e"/>
+            <g id="water" transform="translate(0,160)">
+              <path d="M0 6 Q 15 0 30 6 T 60 6 T 90 6 T 120 6 T 150 6 V 200 H 0 Z" fill="url(#wg)">
+                <animateTransform attributeName="transform" type="translate" from="0 0" to="-60 0" dur="3s" repeatCount="indefinite"/>
+              </path>
+            </g>
+            <line id="hiLine" x1="12" x2="108" stroke="#f59e0b" stroke-dasharray="4 4" stroke-width="1.5"/>
+            <line id="loLine" x1="12" x2="108" stroke="#94a3b8" stroke-dasharray="4 4" stroke-width="1.5"/>
+          </g>
+          <rect x="12" y="14" width="96" height="146" rx="12" fill="none" stroke="#3b4a6b" stroke-width="3"/>
+        </svg>
+        <div>
+          <div class="pct" id="pct">--<small>%</small></div>
+          <div class="litres" id="litres">-- litres</div>
+          <div class="mut" id="updated" style="margin-top:6px">Waiting for data</div>
+        </div>
+      </div>
+      <div class="devices">
+        <span class="chip"><span class="dot" id="tankDot"></span>Tank unit</span>
+        <span class="chip"><span class="dot" id="motorDot"></span>Motor unit</span>
+      </div>
+    </section>
+
+    <!-- ======= MOTOR ======= -->
+    <section class="card">
+      <div class="row">
+        <div><div class="mut">Motor</div><div class="motor-state off" id="motorState">--</div></div>
+        <div style="text-align:right" class="mut" id="motorSub"></div>
+      </div>
+      <div class="mut" id="eventTxt" style="margin-top:8px"></div>
+      <div class="btns">
+        <button class="b-on" id="btnOn">Start motor</button>
+        <button class="b-off" id="btnOff">Stop motor</button>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <div><b>Automatic start</b><div class="mut" id="autoTxt">Starts the motor when the tank is low</div></div>
+        <label class="switch"><input type="checkbox" id="autoOn"><span class="slider"></span></label>
+      </div>
+    </section>
+
+    <!-- ======= SETTINGS ======= -->
+    <section class="card">
+      <details>
+        <summary>Control settings</summary>
+        <div class="grid">
+          <div><label>Auto start at (%)</label><input id="c_low" type="number" min="5" max="80"></div>
+          <div><label>Auto stop at (%)</label><input id="c_high" type="number" min="50" max="98"></div>
+          <div><label>Max run time (min)</label><input id="c_max" type="number" min="5" max="180"></div>
+          <div><label>Rest between starts (s)</label><input id="c_rest" type="number" min="30" max="1800"></div>
+          <div><label>Dry-run check every (min)</label><input id="c_dmin" type="number" min="2" max="30"></div>
+          <div><label>Expected rise per check (%)</label><input id="c_drise" type="number" min="1" max="20"></div>
+          <div class="full"><button class="b-plain" id="saveCtl" style="width:100%">Save control settings</button></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary>Tank calibration</summary>
+        <p class="mut">Sensor reading now: <b id="rawCm">--</b> cm from the sensor to the water.</p>
+        <div class="grid">
+          <div><label>Empty distance (cm)</label><input id="t_empty" type="number" step="0.5"></div>
+          <div><label>Full distance (cm, min 25)</label><input id="t_full" type="number" step="0.5"></div>
+          <div class="full"><label>Tank capacity (litres)</label><input id="t_cap" type="number"></div>
+          <div class="full"><button class="b-plain" id="saveTank" style="width:100%">Save calibration</button></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="row"><b>Recent events</b><button class="b-plain" id="btnNotify" style="padding:8px 12px;font-size:13px">Enable alerts</button></div>
+      <ul class="log" id="log"></ul>
+    </section>
+
+    <section class="card">
+      <div class="row"><span class="mut">Connection settings</span><button class="b-plain" id="btnSetup" style="padding:8px 12px;font-size:13px">Change</button></div>
+    </section>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="vendor/mqtt.min.js"></script>
+<script>
+(function(){
+'use strict';
+const $ = id => document.getElementById(id);
+const CFG_KEY = 'wlc.cfg', LOG_KEY = 'wlc.log';
+
+const EVENTS = {
+  BOOT:'Controller started',
+  MANUAL_START:'Started from app or button',
+  MANUAL_STOP:'Stopped from app or button (automatic start paused for 1 hour)',
+  AUTO_START_LOW_LEVEL:'Started automatically (tank low)',
+  AUTO_STOP_TANK_FULL:'Stopped automatically (tank full)',
+  STOP_SENSOR_LOST:'Stopped: no reading from the tank sensor',
+  STOP_SOURCE_EMPTY:'Stopped: no water at the sump or borewell',
+  FAULT_MAX_RUN:'Stopped: maximum run time reached',
+  FAULT_NO_POWER:'Stopped: no power reached the motor (check MCB)',
+  FAULT_DRY_RUN:'Stopped: level was not rising (dry run)',
+  CONTACTOR_STUCK:'Alarm: motor has power while switched off',
+  FAULT_RESET:'Fault cleared',
+  SETTINGS_SAVED:'Settings saved',
+  ALREADY_ON:'Motor is already running',
+  BLOCKED_FAULT:'Start refused: clear the fault first',
+  BLOCKED_NO_LEVEL:'Start refused: no tank reading',
+  BLOCKED_TANK_FULL:'Start refused: tank is already full',
+  BLOCKED_SOURCE_EMPTY:'Start refused: no water at the source',
+  BLOCKED_REST_DELAY:'Start refused: motor is resting, try again shortly',
+  STOP:'Stopped'
+};
+const FAULTS = {
+  DRY_RUN:['Dry run detected','The motor ran but the tank level did not rise. Check that the sump or borewell has water and that the pump is primed, then reset.'],
+  MAX_RUN:['Maximum run time reached','The motor ran longer than the allowed time. Check for a leak, an open valve or low pump output, then reset.'],
+  NO_POWER:['No power at the motor','The controller switched on but no power reached the motor. Check the MCB and the contactor, then reset.'],
+  CONTACTOR_STUCK:['Contactor may be stuck','The motor has power although the controller switched it off. Switch off the MCB and call an electrician.']
+};
+
+let cfg = load(CFG_KEY, null);
+let client = null, motor = null, tank = null, tankCfg = null;
+let tankLastMs = 0, tankOnline = false, motorOnline = false;
+let log = load(LOG_KEY, []);
+let lastFault = 'NONE';
+
+function load(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
+function save(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+function toast(t){ const el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(()=>el.style.display='none',3500); }
+function topic(s){ return 'wlc/' + cfg.sys + '/' + s; }
+
+
+// ---------------- demo mode (simulated controller) ----------------
+function DemoClient(){
+  const handlers = {}, self = this;
+  const st = {pct: 62, motor: false, fault: 'NONE', auto_on: true, low: 25, high: 95, max_run_min: 45, dry_min: 6, dry_rise: 3, rest_s: 60, run_s: 0};
+  const tc = {empty_cm: 120, full_cm: 28, capacity_l: 1000};
+  this.connected = true;
+  const now = () => Math.floor(Date.now() / 1000);
+  const emit = (sub, obj) => (handlers.message || []).forEach(f => f(topic(sub), {toString: () => typeof obj === 'string' ? obj : JSON.stringify(obj)}));
+  const cm = () => +(tc.empty_cm - (tc.empty_cm - tc.full_cm) * st.pct / 100).toFixed(1);
+  const pubLevel = () => emit('tank/level', {ok: true, pct: +st.pct.toFixed(1), cm: cm(), litres: Math.round(tc.capacity_l * st.pct / 100), rssi: -58, ts: now()});
+  const pubState = ev => {
+    const m = Object.assign({}, st, {event: ev || '', level_ok: true, pct: +st.pct.toFixed(1), level_src: 'link', power: st.motor, feedback: true, sump_ok: true, auto_paused: !!(st.pausedUntil && Date.now() < st.pausedUntil), rssi: -61, ts: now()});
+    emit('motor/state', m);
+    if (ev) emit('motor/event', {event: ev, ts: now()});
+  };
+  const start = ev => { if (st.fault !== 'NONE') return pubState('BLOCKED_FAULT'); if (st.pct >= st.high - 2) return pubState('BLOCKED_TANK_FULL'); if (st.motor) return pubState('ALREADY_ON'); st.motor = true; st.run_s = 0; pubState(ev); };
+  const stop = ev => { if (!st.motor) return; st.motor = false; st.run_s = 0; pubState(ev); };
+  this.on = (ev, f) => { (handlers[ev] = handlers[ev] || []).push(f); if (ev === 'connect') setTimeout(f, 300); return self; };
+  this.subscribe = () => {};
+  this.fault = () => { st.motor = false; st.run_s = 0; st.fault = 'DRY_RUN'; pubState('FAULT_DRY_RUN'); };
+  this.end = () => { clearInterval(self._t); self.connected = false; };
+  this.publish = (t, msg) => {
+    const sub = t.slice(('wlc/' + cfg.sys + '/').length);
+    setTimeout(() => {
+      if (sub === 'motor/cmd') {
+        if (msg === 'ON') start('MANUAL_START');
+        else if (msg === 'OFF') { stop('MANUAL_STOP'); st.pausedUntil = Date.now() + 3600000; pubState(); }
+        else if (msg === 'RESET') { st.fault = 'NONE'; pubState('FAULT_RESET'); }
+        else if (msg === 'AUTO_ON' || msg === 'AUTO_OFF') { st.auto_on = msg === 'AUTO_ON'; st.pausedUntil = 0; pubState('SETTINGS_SAVED'); }
+      } else if (sub === 'motor/config/set') { Object.assign(st, JSON.parse(msg)); pubState('SETTINGS_SAVED'); }
+      else if (sub === 'tank/config/set') { Object.assign(tc, JSON.parse(msg)); emit('tank/config', tc); pubLevel(); }
+    }, 400);
+  };
+  setTimeout(() => {
+    emit('tank/status', 'online'); emit('motor/status', 'online'); emit('tank/config', tc); pubLevel(); pubState();
+  }, 350);
+  this._t = setInterval(() => {
+    if (st.motor) { st.pct = Math.min(100, st.pct + 1.5); st.run_s += 3; if (st.pct >= st.high) stop('AUTO_STOP_TANK_FULL'); else pubState(); }
+    else { st.pct = Math.max(0, st.pct - 0.4); if (st.auto_on && st.fault === 'NONE' && st.pct <= st.low && !(st.pausedUntil && Date.now() < st.pausedUntil)) start('AUTO_START_LOW_LEVEL'); }
+    pubLevel();
+  }, 3000);
+}
+function startDemo(){
+  cfg = {demo: true, sys: 'demo', host: 'demo'}; motor = tank = tankCfg = null; log = []; renderLog();
+  $('demoBar').classList.remove('hidden'); connect();
+}
+
+// ---------------- connection ----------------
+function setConn(state, txt){ $('connDot').className = 'dot ' + state; $('connTxt').textContent = txt; }
+
+function connect(){
+  if (client) { try{ client.end(true); }catch(e){} client = null; }
+  if (!cfg || !cfg.host) { showSetup(true); return; }
+  showSetup(false);
+  setConn('wait','Connecting');
+  if (cfg.demo) {
+    client = new DemoClient();
+    client.on('connect', () => setConn('ok','Demo'));
+    client.on('message', onMessage);
+    return;
+  }
+  const url = 'wss://' + cfg.host + ':' + (cfg.port || 8884) + '/mqtt';
+  client = mqtt.connect(url, {
+    username: cfg.user, password: cfg.pass,
+    clientId: 'app-' + Math.random().toString(16).slice(2, 10),
+    reconnectPeriod: 4000, connectTimeout: 10000, clean: true, protocolVersion: 4
+  });
+  client.on('connect', () => {
+    setConn('ok','Connected');
+    client.subscribe([topic('tank/#'), topic('motor/#')], {qos: 0});
+  });
+  client.on('reconnect', () => setConn('wait','Reconnecting'));
+  client.on('offline', () => setConn('bad','Offline'));
+  client.on('error', e => { setConn('bad','Error'); if (/auth|not authorized|bad user/i.test(String(e && e.message))) toast('Username or password not accepted'); });
+  client.on('message', onMessage);
+}
+
+function onMessage(t, buf){
+  const s = buf.toString();
+  const sub = t.slice(('wlc/' + cfg.sys + '/').length);
+  try {
+    if (sub === 'tank/level') { tank = JSON.parse(s); tankLastMs = Date.now(); renderTank(); }
+    else if (sub === 'tank/config') { tankCfg = JSON.parse(s); fillTankCfg(); renderTank(); }
+    else if (sub === 'tank/status') { tankOnline = s === 'online'; renderDevices(); }
+    else if (sub === 'motor/status') { motorOnline = s === 'online'; renderDevices(); renderMotor(); }
+    else if (sub === 'motor/state') { motor = JSON.parse(s); renderMotor(); fillCtlCfg(false); renderTank(); }
+    else if (sub === 'motor/event') { const e = JSON.parse(s); addLog(e.event, e.ts); }
+  } catch(e) { /* ignore malformed */ }
+}
+
+function publish(sub, msg){
+  if (!client || !client.connected) { toast('Not connected'); return false; }
+  client.publish(topic(sub), msg, {qos: 1, retain: false});
+  return true;
+}
+
+// ---------------- rendering ----------------
+function renderTank(){
+  if (!tank) return;
+  const ok = tank.ok;
+  const pct = Math.max(0, Math.min(100, tank.pct || 0));
+  $('pct').innerHTML = ok ? Math.round(pct) + '<small>%</small>' : '--<small>%</small>';
+  const cap = tankCfg ? tankCfg.capacity_l : null;
+  $('litres').textContent = ok ? ((cap ? Math.round(cap * pct / 100) : tank.litres) + ' litres' + (cap ? ' of ' + cap : '')) : 'No valid reading';
+  $('rawCm').textContent = tank.cm != null ? tank.cm : '--';
+  const y = 160 - (ok ? pct : 0) * 1.46;
+  $('water').setAttribute('transform', 'translate(0,' + (y - 6) + ')');
+  if (motor) {
+    const yl = v => 160 - v * 1.46;
+    ['hiLine','loLine'].forEach((id, i) => { const v = i ? motor.low : motor.high; $(id).setAttribute('y1', yl(v)); $(id).setAttribute('y2', yl(v)); });
+    $('loLine').style.display = motor.auto_on ? '' : 'none';
+  }
+  renderUpdated();
+}
+
+function renderUpdated(){
+  if (!tankLastMs) return;
+  const s = Math.round((Date.now() - tankLastMs) / 1000);
+  $('updated').textContent = s < 5 ? 'Updated just now' : (s < 90 ? 'Updated ' + s + ' s ago' : 'Updated ' + Math.round(s / 60) + ' min ago');
+}
+
+function renderDevices(){
+  const fresh = tankLastMs && Date.now() - tankLastMs < 60000;
+  $('tankDot').className = 'dot ' + (tankOnline && fresh ? 'ok' : (tankOnline ? 'wait' : 'bad'));
+  $('motorDot').className = 'dot ' + (motorOnline ? 'ok' : 'bad');
+}
+
+function fmtRun(s){ const m = Math.floor(s / 60); return m + ' min ' + (s % 60) + ' s'; }
+
+function renderMotor(){
+  if (!motor) return;
+  const st = $('motorState');
+  if (!motorOnline) { st.textContent = 'Unit offline'; st.className = 'motor-state off'; }
+  else { st.textContent = motor.motor ? 'Running' : 'Off'; st.className = 'motor-state ' + (motor.motor ? 'on' : 'off'); }
+  let sub = [];
+  if (motor.motor) sub.push('Run time ' + fmtRun(motor.run_s));
+  if (motor.feedback) sub.push(motor.power ? 'Power at motor: yes' : 'Power at motor: no');
+  $('motorSub').innerHTML = sub.join('<br>');
+  $('eventTxt').textContent = 'Last event: ' + (EVENTS[motor.event] || motor.event);
+  $('btnOn').disabled = motor.motor || !motorOnline;
+  $('btnOff').disabled = !motor.motor || !motorOnline;
+  $('autoOn').checked = !!motor.auto_on;
+  $('autoTxt').textContent = motor.auto_on
+    ? (motor.auto_paused ? 'Paused for 1 hour after a manual stop' : 'Starts at ' + motor.low + '%, stops at ' + motor.high + '%')
+    : 'Off. The motor still stops automatically at ' + motor.high + '%';
+  // fault box
+  const f = motor.fault;
+  if (f && f !== 'NONE') {
+    const info = FAULTS[f] || [f, ''];
+    $('faultTitle').textContent = info[0]; $('faultText').textContent = info[1];
+    $('faultBox').style.display = 'block';
+    if (f !== lastFault) notify(info[0], info[1]);
+  } else $('faultBox').style.display = 'none';
+  lastFault = f || 'NONE';
+}
+
+function fillCtlCfg(force){
+  if (!motor) return;
+  const map = {c_low:'low', c_high:'high', c_max:'max_run_min', c_rest:'rest_s', c_dmin:'dry_min', c_drise:'dry_rise'};
+  for (const id in map) { const el = $(id); if (force || document.activeElement !== el) { if (force || !el.dataset.edited) el.value = motor[map[id]]; } }
+}
+function fillTankCfg(){
+  if (!tankCfg) return;
+  $('t_empty').value = tankCfg.empty_cm; $('t_full').value = tankCfg.full_cm; $('t_cap').value = tankCfg.capacity_l;
+}
+
+function addLog(ev, ts){
+  const when = ts && ts > 1700000000 ? new Date(ts * 1000) : new Date();
+  log.unshift({ev, t: when.getTime()});
+  log = log.slice(0, 40); if (!(cfg && cfg.demo)) save(LOG_KEY, log); renderLog();
+  if (ev === 'AUTO_STOP_TANK_FULL') notify('Tank full', 'The motor was stopped automatically.');
+}
+function renderLog(){
+  $('log').innerHTML = log.map(x => {
+    const d = new Date(x.t);
+    const tm = d.toLocaleString('en-IN', {day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'});
+    return '<li>' + esc(EVENTS[x.ev] || x.ev) + '<span>' + tm + '</span></li>';
+  }).join('') || '<li class="mut">No events yet</li>';
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function notify(title, body){
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  navigator.serviceWorker && navigator.serviceWorker.ready
+    .then(r => r.showNotification(title, {body, icon: 'icons/icon-192.png'}))
+    .catch(() => { try{ new Notification(title, {body}); }catch(e){} });
+}
+
+// ---------------- setup screen ----------------
+function showSetup(show){
+  $('setup').classList.toggle('hidden', !show);
+  $('app').classList.toggle('hidden', show);
+  $('s_cancel').style.display = cfg ? '' : 'none';
+  if (show) {
+    if (!cfg) setConn('', 'Not set up');
+    const c = cfg || {};
+    $('s_host').value = c.host || ''; $('s_port').value = c.port || 8884; $('s_sys').value = c.sys || '';
+    $('s_user').value = c.user || ''; $('s_pass').value = c.pass || '';
+  }
+}
+
+// ---------------- buttons ----------------
+$('s_save').onclick = () => {
+  const c = { host: $('s_host').value.trim().replace(/^wss?:\/\//, '').replace(/[:\/].*$/, ''),
+    port: parseInt($('s_port').value) || 8884, sys: $('s_sys').value.trim(),
+    user: $('s_user').value.trim(), pass: $('s_pass').value };
+  if (!c.host || !c.sys || !c.user || !c.pass) { toast('Fill in all fields'); return; }
+  if (!/^[A-Za-z0-9_-]+$/.test(c.sys)) { toast('System ID: letters and digits only'); return; }
+  cfg = c; save(CFG_KEY, cfg); motor = tank = tankCfg = null; connect();
+};
+$('s_cancel').onclick = () => showSetup(false);
+$('s_demo').onclick = e => { e.preventDefault(); startDemo(); };
+$('demoFault').onclick = e => { e.preventDefault(); if (client && client.fault) client.fault(); };
+$('demoExit').onclick = e => { e.preventDefault(); if (client) client.end(true); client = null; $('demoBar').classList.add('hidden'); cfg = load(CFG_KEY, null); motor = tank = tankCfg = null; log = load(LOG_KEY, []); renderLog(); connect(); };
+$('btnSetup').onclick = () => showSetup(true);
+$('btnOn').onclick = () => { if (publish('motor/cmd', 'ON')) toast('Start command sent'); };
+$('btnOff').onclick = () => { if (publish('motor/cmd', 'OFF')) toast('Stop command sent'); };
+$('btnReset').onclick = () => { if (publish('motor/cmd', 'RESET')) toast('Reset sent'); };
+$('autoOn').onchange = e => { if (!publish('motor/cmd', e.target.checked ? 'AUTO_ON' : 'AUTO_OFF')) e.target.checked = !e.target.checked; };
+['c_low','c_high','c_max','c_rest','c_dmin','c_drise'].forEach(id => $(id).addEventListener('input', e => e.target.dataset.edited = '1'));
+$('saveCtl').onclick = () => {
+  const v = id => parseInt($(id).value);
+  const body = {low: v('c_low'), high: v('c_high'), max_run_min: v('c_max'), rest_s: v('c_rest'), dry_min: v('c_dmin'), dry_rise: v('c_drise')};
+  if (!(body.high >= 50 && body.high <= 98 && body.low >= 5 && body.low <= body.high - 15)) { toast('Auto start must be at least 15% below auto stop (stop 50 to 98%)'); return; }
+  if (publish('motor/config/set', JSON.stringify(body))) {
+    ['c_low','c_high','c_max','c_rest','c_dmin','c_drise'].forEach(id => delete $(id).dataset.edited);
+    toast('Settings sent');
+  }
+};
+$('saveTank').onclick = () => {
+  const body = {empty_cm: parseFloat($('t_empty').value), full_cm: parseFloat($('t_full').value), capacity_l: parseInt($('t_cap').value)};
+  if (!(body.full_cm >= 22 && body.empty_cm > body.full_cm + 10 && body.capacity_l > 0)) { toast('Check the values: full at least 22 cm, empty more than full'); return; }
+  if (publish('tank/config/set', JSON.stringify(body))) toast('Calibration sent');
+};
+$('btnNotify').onclick = () => {
+  if (!('Notification' in window)) { toast('Alerts are not supported on this browser'); return; }
+  Notification.requestPermission().then(p => toast(p === 'granted' ? 'Alerts enabled while the app is open' : 'Alerts not allowed'));
+};
+
+setInterval(() => { renderUpdated(); renderDevices(); }, 5000);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+renderLog();
+if (/[?&#]demo\b/.test(location.search + location.hash)) startDemo(); else connect();
+})();
+</script>
+</body>
+</html>
